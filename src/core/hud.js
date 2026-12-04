@@ -1,4 +1,7 @@
 import { icon } from '../icons.js';
+import { RECIPES } from './kitchen.js';
+
+const DISH_BOARD_RANGE = 2.6; // distância do barista aos pratos do balcão para mostrar as porções
 
 // HUD fixo + elementos presos ao mundo (balão de interação, barra da máquina, textos)
 export class Hud {
@@ -15,6 +18,27 @@ export class Hud {
     this.$('icoBean').src = icon('bean').url;
     this.$('icoCup').src = icon('cup').url;
     if (this.$('icoPartner')) this.$('icoPartner').src = icon('cup').url;
+    // Ingredientes da horta e pratos prontos no balcão (logo abaixo das xícaras)
+    const cupsRow = this.$('cups').parentElement;
+    const pantry = document.createElement('div');
+    pantry.className = 'row pantry';
+    for (const k of ['tomato', 'lettuce', 'corn']) {
+      const img = document.createElement('img');
+      img.src = icon(k).url;
+      const span = document.createElement('span');
+      span.id = `pantry_${k}`;
+      pantry.append(img, span);
+    }
+    const dishes = document.createElement('div');
+    dishes.className = 'row';
+    dishes.innerHTML = '<img /><span id="dishes"></span>';
+    dishes.querySelector('img').src = icon('salad').url;
+    cupsRow.after(pantry, dishes);
+    // Plaquinha sobre os pratos do balcão: uma linha por prato com as porções restantes
+    this.dishBoard = document.createElement('div');
+    this.dishBoard.className = 'dboard';
+    this.overlay.appendChild(this.dishBoard);
+    this.dishKey = '';
     this.project = (pos, yOff) => pix.project(pos, yOff);
   }
 
@@ -55,7 +79,48 @@ export class Hud {
     return 'Plante e regue café na HORTA';
   }
 
-  // s: { game, player, partner, npcs, machine, garden, current, coop }
+  // Linhas na ordem dos pratos no balcão (da bandeja de retirada para o caixa).
+  // Só aparece com o barista perto dos pratos (de qualquer lado do balcão).
+  updateDishBoard(game, plates, player) {
+    const el = this.dishBoard;
+    const c = plates?.[1].group.position;
+    const near = c && player && Math.hypot(player.pos.x - (c.x + 0.2), player.pos.z - c.z) < DISH_BOARD_RANGE;
+    if (!game.dishes.length || !near) {
+      el.style.display = 'none';
+      return;
+    }
+    const key = game.dishes.map((d) => `${d.r}:${d.n}:${d.res}`).join('|');
+    if (key !== this.dishKey) {
+      this.dishKey = key;
+      el.replaceChildren(...game.dishes.map((d) => {
+        const r = RECIPES[d.r];
+        const row = document.createElement('div');
+        row.className = 'drow';
+        const img = document.createElement('img');
+        img.src = icon(r.icon).url;
+        const name = document.createElement('span');
+        name.textContent = r.name;
+        const pips = document.createElement('span');
+        pips.className = 'dpips';
+        // Um quadradinho por porção que está no balcão agora: verde = livre, amarelo = pedida
+        for (let i = 0; i < d.n; i++) {
+          const p = document.createElement('i');
+          p.className = i < d.n - d.res ? 'free' : 'res';
+          pips.appendChild(p);
+        }
+        const count = document.createElement('span');
+        count.className = 'dcount';
+        count.textContent = `${d.n}${d.res ? ` (${d.res} pedida${d.res > 1 ? 's' : ''})` : ''}`;
+        row.append(img, name, pips, count);
+        return row;
+      }));
+    }
+    const p = this.project(c, 0.55);
+    el.style.display = p.on ? 'grid' : 'none';
+    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+  }
+
+  // s: { game, player, partner, npcs, machine, garden, current, coop, plates }
   update(dt, s) {
     const { game, player, machine, current } = s;
 
@@ -77,6 +142,8 @@ export class Hud {
       this.machineBar.classList.toggle('done', !machine.brewing);
       this.machineBar.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
     } else this.machineBar.style.display = 'none';
+
+    this.updateDishBoard(game, s.plates, player);
 
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
@@ -115,6 +182,8 @@ export class Hud {
     this.setText('money', `$${game.money}`);
     this.setText('beans', `${game.beans}`);
     this.setText('cups', `${player.carry}/${game.maxCarry}`);
+    for (const k of ['tomato', 'lettuce', 'corn']) this.setText(`pantry_${k}`, `${game.pantry[k]}`);
+    this.setText('dishes', `Porções ${game.dishes.reduce((s, d) => s + d.n, 0)}`);
     this.setText('served', `Atendidos ${game.served}`);
     this.setText('objective', this.objective(s));
   }

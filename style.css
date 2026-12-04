@@ -359,3 +359,36 @@ img { image-rendering: pixelated; }
 #phone .oinfo { font-size: 7px; }
 #phone .phomebar { width: 90px; height: 6px; border: 0; border-radius: 3px; background: #5a5068; cursor: pointer; flex: none; }
 #phone .phomebar:hover { background: #a89fb5; }
+
+/* Balão de interação clicável (abre o fogão, planta, etc.) */
+#prompt { pointer-events: auto; cursor: pointer; }
+#prompt.off { cursor: default; }
+
+/* Popups de escolha (fogão, plantar) */
+.cmenu {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  min-width: 380px; max-width: 92vw; z-index: 6; pointer-events: auto;
+  display: none;
+}
+.cmenu.show { display: block; }
+.cmenu .cicon { width: 30px; flex: none; image-rendering: pixelated; }
+.cmenu .csub { color: #a89fb5; font-size: 7px; line-height: 1.4; }
+.cmenu .orow:not(.can) .csub { color: #e8a0a8; }
+#inv .row.pantry { gap: 4px; }
+#inv .row.pantry img { width: 18px; }
+#inv .row.pantry span { margin-right: 6px; }
+
+/* Porções dos pratos no balcão (plaquinha presa ao mundo, sobre os pratos) */
+.dboard {
+  position: absolute; left: 0; top: 0; display: none;
+  background: rgba(43, 33, 53, 0.88); color: #fff; font-size: 8px; line-height: 1;
+  grid-template-columns: auto auto auto auto; gap: 4px 6px; align-items: center;
+  padding: 5px 6px; white-space: nowrap; will-change: transform;
+}
+.dboard .drow { display: contents; }
+.dboard img { width: 15px; image-rendering: pixelated; }
+.dboard .dpips { display: flex; flex-wrap: wrap; gap: 2px; margin-left: 2px; max-width: 83px; }
+.dboard .dpips i { display: block; width: 5px; height: 5px; }
+.dboard .dpips i.free { background: #5bbf5b; }
+.dboard .dpips i.res { background: #ffd34e; }
+.dboard .dcount { color: #ffd34e; }

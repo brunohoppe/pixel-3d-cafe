@@ -30,6 +30,7 @@ export function startClient(S, t, { onEnd } = {}) {
     // Estado discreto: aplica na hora
     applyGame(S.game, s.g);
     S.machine.fromNet(s.m);
+    S.stove.fromNet(s.k);
     S.garden.fromNet(s.pl);
     S.local.carry = s.gc;
     for (const e of s.ev) if (!e.to || e.to === 'guest') S.fx.play(e);

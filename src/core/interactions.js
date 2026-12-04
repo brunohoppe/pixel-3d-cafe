@@ -1,5 +1,6 @@
 import { addRep } from './state.js';
 import { AFRAME_SPOTS } from '../world.js';
+import { CROPS, HARVEST, RECIPES, sellDish } from './kitchen.js';
 
 // Cobra o café entregue a um cliente (no balcão ou na retirada). frac = paciência restante 0..1
 export function chargeCustomer(game, fx, npc, frac) {
@@ -9,13 +10,22 @@ export function chargeCustomer(game, fx, npc, frac) {
   addRep(game, 4 + Math.round(3 * frac), fx);
   fx.sfx('serve');
   fx.float(npc.pos, tip > 0 ? `+$${5 + tip} (gorjeta!)` : '+$5', '#ffd34e');
+  // Cliente que pediu prato leva a porção reservada junto com o café
+  const dish = npc.food >= 0 ? sellDish(game, npc.food) : null;
+  npc.food = -1;
+  if (dish) {
+    game.money += dish.price;
+    // Uma linha acima do valor do café (os dois sobem juntos sem se sobrepor)
+    const above = { x: npc.pos.x, y: npc.pos.y + 0.45, z: npc.pos.z };
+    fx.float(above, `+$${dish.price} ${dish.name}`, '#7fd65a');
+  }
 }
 
 // Objetos interativos. label(player) roda em todos; action(player, arg) só em quem simula.
 // Cada um tem um `id` estável para o pedido de interação viajar pela rede.
 // `ui`: em vez de agir direto, abre uma tela local (ex.: menu de pedidos), que depois
 // manda action(player, arg) com a escolha.
-export function buildInteractables({ game, machine, garden, npcs, fx }) {
+export function buildInteractables({ game, machine, stove, garden, npcs, fx }) {
   const list = [];
 
   list.push({
@@ -122,27 +132,51 @@ export function buildInteractables({ game, machine, garden, npcs, fx }) {
     },
   });
 
+  // Fogão: abre o popup de receitas; action(player, índice da receita)
+  list.push({
+    id: 'stove', pos: stove.pos, r: 1.5, py: 2.0, ui: 'stove',
+    label() {
+      if (stove.cooking) {
+        const pct = Math.floor((stove.t / stove.dur) * 100);
+        return { text: `Cozinhando ${RECIPES[stove.recipe].name}... ${pct}%`, off: true };
+      }
+      return { text: 'Fogão: cozinhar' };
+    },
+    action(pl, i) {
+      if (!stove.start(game, i)) return fx.sfx('deny', pl.id);
+      fx.sfx('brew');
+      fx.float(stove.pos, `Cozinhando ${RECIPES[i].name}`, '#f4ead8');
+    },
+  });
+
   garden.plots.forEach((p, i) => {
     list.push({
       id: `plot${i}`, pos: p.pos, r: 2.1, py: 1.4,
+      // Canteiro vazio: abre o popup para escolher o que plantar
+      get ui() {
+        return p.state === 'empty' ? 'plant' : null;
+      },
       label() {
         const pct = Math.floor(p.g * 100);
-        if (p.state === 'empty') return { text: 'Plantar café' };
-        if (p.state === 'ready') return { text: 'Colher (+2 grãos)' };
-        if (!p.watered) return { text: `Regar (${pct}%)` };
-        return { text: `Crescendo... ${pct}%`, off: true };
+        const c = CROPS[p.crop] || CROPS[0];
+        if (p.state === 'empty') return { text: 'Plantar...' };
+        if (p.state === 'ready') return { text: `Colher (+${HARVEST} ${c.name.toLowerCase()})` };
+        if (!p.watered) return { text: `Regar ${c.name.toLowerCase()} (${pct}%)` };
+        return { text: `${c.name} crescendo... ${pct}%`, off: true };
       },
-      action(pl) {
+      action(pl, cropIdx) {
         if (p.state === 'empty') {
-          garden.plant(p);
+          garden.plant(p, CROPS[cropIdx] ? cropIdx : 0);
           fx.sfx('plant');
           fx.burst(p.pos, 0x5c3820, 10, { y: 0.3 });
         } else if (p.state === 'ready') {
+          const c = CROPS[p.crop] || CROPS[0];
           garden.harvest(p);
-          game.beans += 2;
+          if (c.id === 'coffee') game.beans += HARVEST;
+          else game.pantry[c.id] += HARVEST;
           fx.sfx('harvest');
-          fx.burst(p.pos, 0xd8322a, 12, { y: 0.6 });
-          fx.float(p.pos, '+2 grãos', '#f4ead8');
+          fx.burst(p.pos, c.color ?? 0xd8322a, 12, { y: 0.6 });
+          fx.float(p.pos, `+${HARVEST} ${c.id === 'coffee' ? 'grãos' : c.name.toLowerCase()}`, '#f4ead8');
         } else if (!p.watered) {
           garden.water(p);
           fx.sfx('water');

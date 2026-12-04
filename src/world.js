@@ -335,8 +335,6 @@ function buildCafe(scene) {
       counterCups.push(c);
     }
   }
-  box(g, 0.08, 1.0, 0.08, 0x3b3f4f, -5.7, F, -5.6);
-  box(g, 0.6, 0.3, 0.05, 0xd9a441, -5.7, F + 1.0, -5.6);
 
   // Bancada de trás
   box(g, 6.7, CH, 0.9, tmat('counter'), -5.35, F, -11.25);
@@ -367,6 +365,41 @@ function buildCafe(scene) {
   });
   box(g, 0.5, 0.6, 0.5, 0x3a3d4a, -7.2, Tp, -11.3);
   box(g, 0.42, 0.4, 0.42, 0x6b3e22, -7.2, Tp + 0.6, -11.3);
+  // Fogão de bancada (cooktop) entre a cafeteira e as xícaras
+  let stoveFlame, stovePot;
+  {
+    const sx = -3.85, sz = -11.25;
+    box(g, 0.8, 0.14, 0.6, 0x2a2d38, sx, Tp, sz);
+    box(g, 0.84, 0.03, 0.64, 0x4a4e5c, sx, Tp + 0.14, sz);
+    // Boca da frente à esquerda: chama acende ao cozinhar (cor controlada pelo Stove)
+    stoveFlame = uniqueMat(0x6a6e7c, { emissive: 0x000000, emissiveIntensity: 0.9 });
+    for (const [dx, dz] of [[-0.19, -0.13], [0.19, -0.13], [-0.19, 0.13], [0.19, 0.13]]) {
+      box(g, 0.24, 0.02, 0.2, 0x15161c, sx + dx, Tp + 0.17, sz + dz, { cast: false });
+      box(g, 0.1, 0.02, 0.08, dx < 0 && dz > 0 ? stoveFlame : 0x6a6e7c, sx + dx, Tp + 0.19, sz + dz, { cast: false });
+    }
+    for (const dx of [-0.27, -0.09, 0.09, 0.27]) box(g, 0.07, 0.07, 0.04, 0xc9ced8, sx + dx, Tp + 0.04, sz + 0.32, { cast: false });
+    // Panela sobre a boca acesa (só aparece cozinhando)
+    stovePot = new THREE.Group();
+    stovePot.position.set(sx - 0.19, Tp + 0.21, sz + 0.13);
+    box(stovePot, 0.3, 0.2, 0.3, 0x8a8e9c, 0, 0, 0);
+    box(stovePot, 0.32, 0.03, 0.32, 0x5a5e6c, 0, 0.2, 0);
+    box(stovePot, 0.18, 0.04, 0.05, 0x2a2d38, 0.22, 0.14, 0);
+    stovePot.visible = false;
+    g.add(stovePot);
+  }
+  // Pratos prontos: um por receita (4) no balcão da frente, entre a bandeja de retirada e o atendimento
+  const dishPlates = [-6.35, -5.9, -5.45, -5.0].map((x) => {
+    const d = new THREE.Group();
+    d.position.set(x, Tp, -7.05);
+    box(d, 0.36, 0.03, 0.36, 0xf7f2ea, 0, 0, 0);
+    const foodMat = uniqueMat(0xffffff);
+    const food = box(d, 0.22, 0.1, 0.22, foodMat, 0, 0.03, 0);
+    const topMat = uniqueMat(0xffffff);
+    const top = box(d, 0.1, 0.04, 0.1, topMat, 0.03, 0.13, -0.02, { cast: false });
+    d.visible = false;
+    g.add(d);
+    return { group: d, food, foodMat, topMat, top };
+  });
   for (let i = 0; i < 3; i++) box(g, 0.2, 0.15, 0.2, 0xf7f2ea, -3.2, Tp + i * 0.16, -11.3);
   for (let i = 0; i < 3; i++) box(g, 0.2, 0.15, 0.2, 0xf7f2ea, -2.9, Tp + i * 0.16, -11.2);
 
@@ -382,7 +415,8 @@ function buildCafe(scene) {
   blob(g, 1.0, 1.6, -8.1, F + 0.012, -8.9);
   solid(-8.7, -7.7, -9.7, -8.2);
 
-  for (const z of [-3.2, -6.4, -9.6]) table(g, 2.6, z);
+  for (const z of [-6.4, -9.6]) table(g, 2.6, z);
+  table(g, -7.35, -3.5); // perto da janela da parede oeste
 
   for (const [x, z] of [[4.2, -11.2], [-8.2, -0.8], [4.2, -0.8]]) {
     box(g, 0.5, 0.45, 0.5, tmat('pot'), x, F, z);
@@ -405,6 +439,8 @@ function buildCafe(scene) {
     cafeBox: new THREE.Box3(new THREE.Vector3(-9.3, 0, -12.3), new THREE.Vector3(5.3, 6, 0.6)),
     machine: { group: M, cups: machineCups, lightMat, steamPos: new THREE.Vector3(-5, Tp + 0.9, -10.9) },
     counterCups,
+    stove: { flameMat: stoveFlame, pot: stovePot, steamPos: new THREE.Vector3(-4.04, Tp + 0.5, -11.12) },
+    dishPlates,
     // Porta da frente: abre sozinha com gente perto. O cavalete fica fora (aberto) ou dentro (fechado)
     door: {
       pos: new THREE.Vector3(-2, 0, -0.15),

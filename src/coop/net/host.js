@@ -31,6 +31,7 @@ export function startHost(S, { onStatus } = {}) {
       time: Math.round(S.simTime * 1000) / 1000,
       g: encodeGame(S.game),
       m: S.machine.toNet(),
+      k: S.stove.toNet(),
       pl: S.garden.toNet(),
       q: [S.npcs.queueLength, S.npcs.front() ? 1 : 0],
       h: [r2(h.pos.x), r2(h.pos.z), r2(h.angle), r2(h.speed), h.carry],
