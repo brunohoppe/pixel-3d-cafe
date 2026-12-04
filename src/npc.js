@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createCharacter } from './character.js';
 import { icon } from './icons.js';
 import { rand, pick, lerpAngle, groundY } from './util.js';
+import { RECIPES, orderDish, releaseDish } from './core/kitchen.js';
 
 const V = (x, z) => new THREE.Vector3(x, 0, z);
 
@@ -21,7 +22,7 @@ const COUNTER = V(-4.5, -7);
 // na frente da bandeja (ponta esquerda do balcão) até ter café nela
 export const PICKUP_MAX = 3;
 const PICKUP = [V(-7.5, -6.05), V(-6.7, -5.5), V(-8.2, -5.5)];
-const PICKUP_EXIT = [V(-6, -3.2), V(-1.4, -1.8), V(-1.4, 1.9), V(-1.4, 2.3)];
+const PICKUP_EXIT = [V(-5.8, -4.8), V(-1.4, -1.8), V(-1.4, 1.9), V(-1.4, 2.3)];
 
 // Faixas da calçada por sentido (evita trombadas de frente)
 const lane = (north, dir) => (north ? (dir > 0 ? 2.0 : 2.6) : dir > 0 ? 10.0 : 10.6);
@@ -51,7 +52,9 @@ export function renderBubble(n, project, ps, time) {
   let showBar = false;
   if (n.tempT > 0 && n.tempIcon) ic = n.tempIcon;
   else if (n.state === 'queue' || n.state === 'pickup') {
-    ic = 'coffee';
+    // Quem pediu prato alterna o balão entre o café e o prato
+    const dish = n.food >= 0 && RECIPES[n.food];
+    ic = dish && Math.floor((time + n.seed) / 1.2) % 2 ? dish.icon : 'coffee';
     showBar = n.waiting;
   } else if (n.state === 'walk' && n.wants && !n.decided) ic = 'coffee';
   else if (n.state === 'walk' && n.icon && (time + n.seed) % 9 < 3.5) ic = n.icon;
@@ -115,7 +118,7 @@ export class NPCManager {
       waiting: false, patience: 0, patienceMax: 1, slot: -1,
       icon: wants ? null : pick(['note', 'house', 'bag', null]),
       tempIcon: null, tempT: 0, prevX: startX, angle: dir > 0 ? Math.PI / 2 : -Math.PI / 2,
-      seed: Math.random() * 9, dead: false,
+      seed: Math.random() * 9, dead: false, food: -1, // food: receita pedida (-1 = só café)
     };
     char.face(n.angle);
     this.list.push(n);
@@ -151,6 +154,7 @@ export class NPCManager {
     n.wants = true;
     n.state = 'queue';
     n.waiting = false;
+    n.food = orderDish(this.game); // talvez peça um prato do balcão (porção fica reservada)
     this.queue.push(n);
     n.slot = this.queue.length - 1;
     n.path = this.route(n, n.slot);
@@ -205,9 +209,10 @@ export class NPCManager {
       n.waiting = true;
       n.patienceMax = n.patience = this.game.patience();
     }
-    // Lá fora: entra pela porta; dentro: vai para o lado oeste e depois até a bandeja
-    if (p.z > 0.3) n.path = [V(-2, 1.4), V(-2, -0.6), V(-6.4, -2.5), n.spot.clone()];
-    else n.path = [V(-6.4, Math.min(p.z, -2.5)), n.spot.clone()];
+    // Lá fora: entra pela porta; dentro: vai para o lado oeste e depois até a bandeja,
+    // contornando pela direita a mesa da janela (x -8,5..-6,2, z -4,05..-2,95)
+    if (p.z > 0.3) n.path = [V(-2, 1.4), V(-2, -0.6), V(-5.8, -2.5), V(-5.8, -4.8), n.spot.clone()];
+    else n.path = [V(-5.8, Math.min(p.z, -2.5)), V(-5.8, -4.8), n.spot.clone()];
     this.pickup.push(n);
     this.reroute();
     return true;
@@ -251,6 +256,8 @@ export class NPCManager {
 
   angry(n) {
     const p = n.pos;
+    if (n.food >= 0) releaseDish(this.game, n.food); // a porção pedida volta a ficar livre
+    n.food = -1;
     const path = p.z < 0.3 ? [V(-1.4, p.z), V(-1.4, 1.9), V(-1.4, 2.3)] : [V(p.x, 2.3)];
     this.leaveTo(n, path);
     n.tempIcon = 'angry';
@@ -287,6 +294,8 @@ export class NPCManager {
       this.spawnT = rand(2.5, 5.5) / (0.8 + this.game.stars * 0.15) / (this.game.spawnRate || 1);
     }
 
+    // Atendidos saindo pelo salão/calçada: têm prioridade de passagem sobre quem espera
+    const leavers = this.list.filter((m) => m.state === 'leave' && m.path.length);
     for (const n of this.list) {
       const p = n.pos;
       const ox = p.x, oz = p.z;
@@ -321,13 +330,29 @@ export class NPCManager {
         if (n.patience <= 0) this.angry(n);
       }
 
-      // Separação (só quem anda livre desvia)
-      if (n.state !== 'queue' && n.state !== 'pickup') {
+      // Separação. Prioridade de passagem: quem já foi atendido (indo embora pelo salão) não
+      // desvia de quem espera; quem espera na fila/retirada dá um passo para o lado e depois volta
+      const waitingHere = n.state === 'queue' || n.state === 'pickup';
+      if (!waitingHere) {
         for (const m of this.list) {
           if (m === n) continue;
+          if (n.state === 'leave' && (m.state === 'queue' || m.state === 'pickup')) continue;
           this.separate(n, m.pos, 0.65, 0.5);
         }
         for (const pp of playerPositions) this.separate(n, pp, 0.75, 1);
+      } else if (n.path.length === 0) {
+        let yielding = false;
+        for (const l of leavers) yielding = this.giveWay(n, l, dt) || yielding;
+        const home = n.state === 'queue' ? SLOTS[n.slot] : n.spot;
+        if (!yielding && home) {
+          // Volta ao lugar na fila (ou na retirada) quando o caminho fica livre
+          const dx = home.x - p.x, dz = home.z - p.z, d = Math.hypot(dx, dz);
+          const step = Math.min(d, 1.4 * dt);
+          if (d > 1e-3) {
+            p.x += (dx / d) * step;
+            p.z += (dz / d) * step;
+          }
+        }
       }
 
       p.y += (groundY(p.x, p.z) - p.y) * Math.min(1, dt * 12);
@@ -361,6 +386,27 @@ export class NPCManager {
     }
   }
 
+  // n (esperando) sai da frente de l (atendido, indo embora): passo lateral, perpendicular
+  // à direção em que l anda, só se n estiver logo à frente dele. true = está desviando
+  giveWay(n, l, dt) {
+    const t = l.path[0];
+    if (!t) return false;
+    const dx = t.x - l.pos.x, dz = t.z - l.pos.z, d = Math.hypot(dx, dz);
+    if (d < 1e-3) return false;
+    const ux = dx / d, uz = dz / d;
+    const rx = n.pos.x - l.pos.x, rz = n.pos.z - l.pos.z;
+    const along = rx * ux + rz * uz; // à frente (+) ou atrás (-) de quem passa
+    if (along < -0.3 || along > 1.4) return false;
+    const lat = rx * -uz + rz * ux; // distância lateral até a linha por onde ele passa
+    const need = 0.7;
+    if (Math.abs(lat) >= need) return along < 1.4 && Math.abs(lat) < need + 0.15; // segura o lugar até ele passar
+    const side = Math.abs(lat) > 0.02 ? Math.sign(lat) : n.id % 2 ? 1 : -1;
+    const push = Math.min(need - Math.abs(lat), 3.5 * dt);
+    n.pos.x += -uz * side * push;
+    n.pos.z += ux * side * push;
+    return true;
+  }
+
   separate(n, q, min, k) {
     const dx = n.pos.x - q.x, dz = n.pos.z - q.z;
     const d2 = dx * dx + dz * dz;
@@ -383,7 +429,7 @@ export class NPCManager {
       n.id, n.sheet, r(n.pos.x), r(n.pos.z), r(n.angle), NPC_STATES.indexOf(n.state),
       (n.wants ? 1 : 0) | (n.decided ? 2 : 0) | (n.waiting ? 4 : 0),
       r(Math.max(0, n.patience / n.patienceMax)), n.icon, n.tempT > 0 ? n.tempIcon : null,
-      r(Math.max(0, n.tempT)), r(n.seed), n.slot,
+      r(Math.max(0, n.tempT)), r(n.seed), n.slot, n.food ?? -1,
     ]);
   }
 }

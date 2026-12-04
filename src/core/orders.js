@@ -5,6 +5,7 @@
 // (no co-op o pedido vai para o host, que valida).
 import { NPC_SHEETS, PICKUP_MAX } from '../npc.js';
 import { spriteTex } from '../util.js';
+import { RECIPES } from './kitchen.js';
 
 const REFRESH = 0.2; // s entre reconstruções da lista
 
@@ -39,7 +40,8 @@ export function createOrdersList(S, root) {
       const info = document.createElement('span');
       info.className = 'oinfo';
       const name = document.createElement('span');
-      name.textContent = `Cliente ${n.id} — ${status}`;
+      const dish = RECIPES[n.food];
+      name.textContent = `Cliente ${n.id} — ${status}${dish ? ` · + ${dish.name}` : ''}`;
       const bar = document.createElement('span');
       bar.className = 'obar';
       const fill = document.createElement('span');

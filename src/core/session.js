@@ -12,6 +12,8 @@ import { Player } from './player.js';
 import { Machine } from './machine.js';
 import { buildInteractables, findInteractable, chargeCustomer } from './interactions.js';
 import { createOrdersMenu } from './orders.js';
+import { createChoiceMenu } from './choiceMenu.js';
+import { Stove, RECIPES, CROPS, HARVEST, canAfford, needsText, portionsLeft } from './kitchen.js';
 import { createPhone } from './phone.js';
 import { Hud } from './hud.js';
 import { createFade } from './fade.js';
@@ -106,11 +108,36 @@ export function createSession({
 
   const machine = new Machine(world, particles);
   S.machine = machine;
-  const interactables = buildInteractables({ game, machine, garden, npcs, fx });
+  const stove = new Stove(world, particles);
+  S.stove = stove;
+  const interactables = buildInteractables({ game, machine, stove, garden, npcs, fx });
   S.interactables = interactables;
   S.requestAction = (it, arg) => it.action(local, arg);
   // Telas locais abertas por interativos com `ui`
-  S.ui = { orders: createOrdersMenu(S) };
+  S.ui = {
+    orders: createOrdersMenu(S),
+    stove: createChoiceMenu(S, {
+      id: 'stoveMenu',
+      title: () => ({
+        title: 'FOGÃO',
+        sub: `${portionsLeft(game)} porções no balcão · clientes da fila podem pedir`,
+      }),
+      hint: '1-9 ou clique: cozinhar · E/Esc fecha',
+      rows: () => RECIPES.map((r) => ({
+        icon: r.icon,
+        title: `${r.name} — ${r.portions} porções × $${r.price}`,
+        sub: `${needsText(game, r)} · ${r.time}s`,
+        enabled: !stove.blocked() && canAfford(game, r),
+      })),
+    }),
+    plant: createChoiceMenu(S, {
+      id: 'plantMenu',
+      title: 'PLANTAR',
+      hint: '1-9 ou clique: plantar · E/Esc fecha',
+      rows: () => CROPS.map((c) => ({ icon: c.icon, title: c.name, sub: `+${HARVEST} por colheita · ${c.note}`, enabled: true })),
+    }),
+  };
+  const openMenu = () => Object.values(S.ui).find((m) => m.isOpen) || null;
   S.phone = createPhone(S); // celular no HUD: app de pedidos de qualquer lugar
   // Usar um interativo (tecla E ou clique do debug): age ou abre a tela dele
   S.use = (it) => {
@@ -136,7 +163,7 @@ export function createSession({
     if (!S.started) return start();
     keys.add(e.code);
     if (e.repeat) return;
-    const menu = S.ui.orders, phone = S.phone;
+    const menu = openMenu() || S.ui.orders, phone = S.phone;
     const digit = /^Digit[1-9]$/.test(e.code) ? +e.code.slice(5) - 1 : -1;
     if (menu.isOpen && (e.code === 'Escape' || digit >= 0)) {
       if (e.code === 'Escape') menu.close();
@@ -167,6 +194,11 @@ export function createSession({
     pix.setZoom(Math.max(-1, Math.min(2, pix.zoom + (e.deltaY > 0 ? -1 : 1))));
   }, { passive: true });
   document.getElementById('start')?.addEventListener('pointerdown', () => start());
+  // Clicar no balão de interação ("E Fogão: cozinhar") equivale a apertar E
+  document.getElementById('prompt')?.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (S.started && S.current) S.use(S.current.it);
+  });
 
   function readInput() {
     let sx = 0, sy = 0;
@@ -196,9 +228,11 @@ export function createSession({
       npcs.update(dt, [...S.players.values()].map((p) => p.pos));
       garden.tick(dt);
       machine.tick(dt, fx);
+      stove.tick(dt, game, fx);
     } else S.clientStep?.(dt);
     garden.render(S.simTime);
     machine.render(dt, S.simTime);
+    stove.render(dt, S.simTime, game);
     world.counterCups.forEach((c, i) => (c.visible = i < game.counterCups));
     world.door.update(dt, [...[...S.players.values()].map((p) => p.pos), ...npcs.list.map((n) => n.pos)], game.open);
     particles.update(dt);
@@ -241,9 +275,9 @@ export function createSession({
     pix.render(scene);
     npcs.updateOverlay(hud.project, pix.pixelCss, S.simTime);
     S.current = S.started ? findInteractable(interactables, local) : null;
-    S.ui.orders.update();
+    for (const m of Object.values(S.ui)) m.update();
     S.phone.update();
-    hud.update(dt, { game, player: local, partner: S.partner(), npcs, machine, garden, current: S.current, coop });
+    hud.update(dt, { game, player: local, partner: S.partner(), npcs, machine, garden, current: S.current, coop, plates: world.dishPlates });
     S.afterFrame?.(dt);
     requestAnimationFrame(frame);
   }

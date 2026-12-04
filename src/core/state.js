@@ -6,6 +6,8 @@ export function createGameState({ coop = false } = {}) {
   return {
     money: 0, beans: 2, rep: 10, served: 0, lost: 0, maxCarry: 4,
     counterCups: 0, counterMax: 6,
+    pantry: { tomato: 0, lettuce: 0, corn: 0 }, // ingredientes colhidos na horta (fogão)
+    dishes: [], // pratos no balcão, sem limite (um por receita) [{ r: receita, n: porções, res: porções pedidas }]
     open: false, // cavalete na calçada = aberta; começa fechada (novos clientes não entram) // cafés deixados na bandeja do balcão (compartilhados)
     npcScale: coop ? 1.3 : 1,
     spawnRate: coop ? 1.25 : 1,

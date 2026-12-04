@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { box, tmat, solidBox } from './util.js';
+import { box, tmat, solidBox, uniqueMat } from './util.js';
+import { CROPS } from './core/kitchen.js';
 import { makeSprite, pixelSnapOffset, CAM } from './sprites.js';
 import { CONFIG } from './config.js';
 
@@ -52,15 +53,23 @@ export class Garden {
       g.add(m);
       return m;
     });
+    // Legumes maduros (tomate, alface, milho): um bloquinho colorido em cada muda
+    const produceMat = uniqueMat(0xffffff);
+    const produce = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([px, pz]) => {
+      const m = box(g, 0.26, 0.24, 0.26, produceMat, px + 0.12, 0.22, pz + 0.12);
+      m.visible = false;
+      return m;
+    });
     return {
-      i, x, z, group: g, soilMat, plants, spr,
+      i, x, z, group: g, soilMat, plants, spr, produce, produceMat,
       pos: new THREE.Vector3(x, 0, z),
-      state: 'empty', g: 0, watered: false, wet: 0,
+      state: 'empty', g: 0, watered: false, wet: 0, crop: 0,
     };
   }
 
-  plant(p) {
+  plant(p, crop = 0) {
     p.state = 'growing';
+    p.crop = crop;
     p.g = 0;
     p.watered = false;
   }
@@ -95,7 +104,12 @@ export class Garden {
       p.soilMat.color.copy(SOIL).lerp(SOIL_WET, p.wet);
 
       const show = p.state !== 'empty';
-      p.spr.setFrame(stageFrame(p), 0);
+      const crop = CROPS[p.crop] || CROPS[0];
+      const veg = p.state === 'ready' && crop.id !== 'coffee';
+      // Frutos vermelhos (quadro 4) só no café; os legumes aparecem como bloquinhos
+      p.spr.setFrame(veg ? 3 : stageFrame(p), 0);
+      if (veg) p.produceMat.color.setHex(crop.color);
+      p.produce.forEach((m) => (m.visible = veg));
       p.plants.forEach((m, k) => {
         m.visible = show;
         // Vento opcional: alterna 1 pixel inteiro, nunca sub-pixel
@@ -106,15 +120,16 @@ export class Garden {
   }
 
   toNet() {
-    return this.plots.map((p) => [STATES.indexOf(p.state), Math.round(p.g * 1000) / 1000, p.watered ? 1 : 0]);
+    return this.plots.map((p) => [STATES.indexOf(p.state), Math.round(p.g * 1000) / 1000, p.watered ? 1 : 0, p.crop]);
   }
 
   fromNet(arr) {
-    arr.forEach(([st, g, w], i) => {
+    arr.forEach(([st, g, w, crop], i) => {
       const p = this.plots[i];
       p.state = STATES[st];
       p.g = g;
       p.watered = !!w;
+      p.crop = crop || 0;
     });
   }
 }
